@@ -75,7 +75,6 @@
 <body>
 <div id="app">
   <aside id="panel">
-    <nav class="tabs"><a href="sawazawa.html" class="on">揺れ・モチーフ</a><a href="sawa-zawa.html">サワ → ザワ</a></nav>
     <header><h1>サワザワ</h1><p>揺れるタイポグラフィ・ツール</p></header>
     <div id="controls"></div>
   </aside>
@@ -153,7 +152,7 @@ const DEFAULTS = {
   color:'#1f9d55', useGrad:false, color2:'#0b4d2a', gradDir:'v', bg:'#f4f1e8',
   bgImgOn:true, bgImgFit:'cover', bgImgOpacity:1, bgImgScale:1, bgImgX:0, bgImgY:0, bgImgBlur:0, bgImgGray:0,
   fgImgOn:true, fgImgFit:'contain', fgImgOpacity:1, fgImgScale:1, fgImgX:0, fgImgY:0, fgImgBlur:0, fgImgGray:0, fgImgBlend:'source-over', fgImgInAlpha:true,
-  motion:'willow', anim:'sway',
+  motion:'willow', anim:'gather',
   gatherStart:.2, gatherDur:.9, gatherStagger:1.6, gatherOrder:'random', gatherDist:1, gatherSpread:.25, gatherCurve:.2, gatherSpin:30, gatherSeed:1,
   gatherEase:'expo', easeBack:1.4, bez1x:.12, bez1y:.9, bez2x:.2, bez2y:1,
   gatherStretch:1.2, landSquash:.35, landBounce:4, landDamp:.3,
@@ -161,7 +160,7 @@ const DEFAULTS = {
   gatherEnd:'fade', endDur:1,
   swayAmp:.035, waveAmp:.012, waveLen:.7, waveSpeed:1, droop:1.6, gust:.3, linePhase:.1,
   rippleAmp:0, rippleLen:.5, rippleSpeed:1,
-  period:6, slices:600,
+  period:8, slices:600,
   dpi:300, fineExport:true, transparent:false, trim:false, trimPad:.02,
   shape:'rect', shapeText:'柳', maskInvert:false, shapeFill:'keep', shapeScale:1, shapeX:0, shapeY:0, shapeFit:'inside', ringInner:.5, showGuide:true,
   vidRes:1080, vidLoops:2, fps:30,
@@ -172,7 +171,7 @@ const MOTION_KEYS = ['swayAmp','waveAmp','waveLen','waveSpeed','droop','gust','l
 
 let P = Object.assign({}, DEFAULTS);
 try { const s = JSON.parse(localStorage.getItem('sawazawa-params')||'null'); if (s){ Object.assign(P, s); if (!(s._v>=2)) P.dir='horizontal'; } } catch(e){}
-P._v=2; P.weight=100;
+P._v=2; P.weight=100; P.anim='gather';
 if (!MOTION_PRESETS[P.motion]) P.motion='custom';
 let playing = true, time = 0, recording = false;
 
@@ -289,8 +288,7 @@ const UI = [
   {k:'pulseRandom', label:'拡大・縮小のランダムさ', type:'range', min:0, max:1, step:.01},
   {k:'pulseAxis', label:'伸び縮みの方向', type:'select', opts:[['both','縦横とも'],['x','横だけ'],['y','縦だけ'],['swap','縦横が交互']]},
 
-  {sec:'アニメーションの種類'},
-  {k:'anim', label:'動き', type:'select', opts:[['sway','揺れる（柳・強風）'],['gather','画面の外から中心に集まる → 揺蕩う']]},
+  {sec:'アニメーション'},
   {type:'info', id:'animInfo'},
 
   {sec:'集まる動き', showIf:()=>P.anim==='gather'},
@@ -345,7 +343,7 @@ const UI = [
 
   {sec:'時間'},
   {k:'period', label:'1周期の長さ（秒）', type:'range', min:1, max:30, step:.5},
-  {type:'buttons', items:[['ランダム','randomize'],['初期値に戻す','reset']]},
+  {type:'buttons', items:[['初期値に戻す','reset']]},
 
   {sec:'静止画を書き出す（PNG）'},
   {k:'dpi', label:'解像度', type:'select', opts:[[72,'72 dpi（確認用）'],[150,'150 dpi'],[300,'300 dpi（印刷）'],[350,'350 dpi'],[600,'600 dpi']]},
@@ -378,7 +376,7 @@ function writeSaves(list){ if (!memSaves){ try{ localStorage.setItem(SAVES_KEY, 
 function applyParams(obj){
   P=Object.assign({}, DEFAULTS);
   for (const k in DEFAULTS) if (obj && k in obj) P[k]=obj[k];
-  P.weight=100;
+  P.weight=100; P.anim='gather';
   if (!MOTION_PRESETS[P.motion]) P.motion='custom';
   time=time%P.period; srcDirty=true; layout(); loadFont().then(()=>srcDirty=true); buildUI(); save();
 }
