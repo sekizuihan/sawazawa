@@ -154,6 +154,7 @@ const DEFAULTS = {
   fgImgOn:true, fgImgFit:'contain', fgImgOpacity:1, fgImgScale:1, fgImgX:0, fgImgY:0, fgImgBlur:0, fgImgGray:0, fgImgBlend:'source-over', fgImgInAlpha:true,
   motion:'willow', anim:'gather',
   gatherStart:.2, gatherDur:.9, gatherStagger:1.6, gatherOrder:'random', gatherDist:1, gatherSpread:.25, gatherCurve:.2, gatherSpin:30, gatherSeed:1,
+  cycleOn:true, cycleRate:14, cycleSlow:.3, cycleJitter:1, cycleAfter:0,
   gatherEase:'expo', easeBack:1.4, bez1x:.12, bez1y:.9, bez2x:.2, bez2y:1,
   gatherStretch:1.2, landSquash:.35, landBounce:4, landDamp:.3,
   driftAmp:.008, driftRot:2, driftScale:.03, driftSpeed:.25, driftSync:.3,
@@ -301,6 +302,13 @@ const UI = [
   {k:'gatherCurve', label:'軌道のカーブ', type:'range', min:0, max:1, step:.01},
   {k:'gatherSpin', label:'回転しながら来る（度）', type:'range', min:0, max:360, step:1},
   {k:'gatherSeed', label:'飛び方の乱数シード', type:'range', min:1, max:999, step:1},
+
+  {sec:'文字の切り替わり（飛んでいる間）', showIf:()=>P.anim==='gather'},
+  {k:'cycleOn', label:'テキストの文字を順に切り替えながら集まる', type:'check'},
+  {k:'cycleRate', label:'切り替えの速さ（回/秒）', type:'range', min:2, max:30, step:1, showIf:()=>P.cycleOn},
+  {k:'cycleSlow', label:'止まる前にゆっくりになる（0＝ずっと同じ速さ）', type:'range', min:0, max:2, step:.05, showIf:()=>P.cycleOn},
+  {k:'cycleJitter', label:'切り替わるタイミングのばらつき', type:'range', min:0, max:1, step:.01, showIf:()=>P.cycleOn},
+  {k:'cycleAfter', label:'到着後も切り替え続ける時間（秒）', type:'range', min:0, max:3, step:.05, showIf:()=>P.cycleOn},
 
   {sec:'イージング（速さの変化）', showIf:()=>P.anim==='gather'},
   {k:'gatherEase', label:'カーブ', type:'select', opts:[['expo','急ブレーキ（Expo）'],['quint','強めの減速（Quint）'],['cubic','ゆるい減速（Cubic）'],['back','行き過ぎて戻る（Back）'],['elastic','ゴムのように弾む（Elastic）'],['bezier','自分で調整（ベジェ）']]},
@@ -494,7 +502,7 @@ function set(k, v){
   else if (MOTION_KEYS.includes(k) && P.motion!=='custom'){ P.motion='custom'; if (CTRL.motion) CTRL.motion.value='custom'; }
   if (k==='breakPreset' && BREAK_PRESETS[v]){ const pr=BREAK_PRESETS[v]; for (const bk of BREAK_KEYS) P[bk]=pr[bk]; buildUI(); srcDirty=true; }
   else if (BREAK_KEYS.includes(k) && P.breakPreset!=='custom'){ P.breakPreset='custom'; if (CTRL.breakPreset) CTRL.breakPreset.value='custom'; }
-  if (k==='useGrad' || k==='fillMode' || k==='shape' || k==='trim' || k==='anim' || k==='gatherEase' || k==='gatherEnd') buildUI();
+  if (k==='useGrad' || k==='fillMode' || k==='shape' || k==='trim' || k==='anim' || k==='gatherEase' || k==='gatherEnd' || k==='cycleOn') buildUI();
   if (k==='period'){ time = time % P.period; }
   if (k==='font'||k==='weight'||k==='text') loadFont().then(()=>{ srcDirty=true; });
   if (SOURCE_KEYS.has(k)) srcDirty=true;
@@ -864,7 +872,7 @@ function buildSource(W, H){
       const G=makeGlyph(chr, w, h, rnd, k); if (!G) return;
       const gx=Math.round(cx+(cw-w)/2-G.gp), gy=Math.round(cy+(ch-h)/2-G.gp);
       const gw=G.c.width, gh=G.c.height, mx=gx+gw/2+jx, my=gy+gh/2+jy, sm=1+P.pulseAmp;
-      items.push({c:G.c, mx, my, j, rot, rp: mulberry32(P.seed*31+i*977+j*131+7)()*TAU});
+      items.push({c:G.c, chr, gw:w, gh:h, k, mx, my, j, rot, rp: mulberry32(P.seed*31+i*977+j*131+7)()*TAU});
       const ex=(rot? Math.hypot(gw,gh) : gw)*sm/2, ey=(rot? Math.hypot(gw,gh) : gh)*sm/2;
       bx0=Math.min(bx0,Math.floor(mx-ex)); by0=Math.min(by0,Math.floor(my-ey)); bx1=Math.max(bx1,Math.ceil(mx+ex)); by1=Math.max(by1,Math.ceil(my+ey));
     });
@@ -1001,9 +1009,37 @@ function drawEaseCurve(){
 function gatherTimes(){ const st=P.gatherOrder==='together'?0:P.gatherStagger; return {st, done:P.gatherStart+st+P.gatherDur}; }
 const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
 
+// 文字の画像に色をつける（グラデーションは集まった後の位置で決める）
+function tintGlyph(src, it, W, H){
+  const cc=document.createElement('canvas'); cc.width=src.width; cc.height=src.height;
+  const g=cc.getContext('2d'); g.drawImage(src,0,0); g.globalCompositeOperation='source-in';
+  let fill=P.color;
+  if (P.useGrad){ const ox=it.mx-cc.width/2, oy=it.my-cc.height/2; fill=P.gradDir==='h'? g.createLinearGradient(-ox,0,W-ox,0) : g.createLinearGradient(0,-oy,0,H-oy); fill.addColorStop(0,P.color); fill.addColorStop(1,P.color2); }
+  g.fillStyle=fill; g.fillRect(0,0,cc.width,cc.height);
+  return cc;
+}
+// 飛んでいる間の文字の切り替わり：テキストの並び順（サ→ワ→ザ→ワ→…）にめくり、最後に本来の文字で止まる
+const cycleChars=()=>[...P.text].filter(c=>c.trim());
+function cycleGlyph(G, ch, W, H){
+  if (!(ch in G.vars)){
+    const it=G.it, v=makeGlyph(ch, it.gw, it.gh, mulberry32((P.seed*100003) ^ (G.ln.i*7919 + it.j*104729 + ch.codePointAt(0)*31)), it.k);
+    G.vars[ch]= v? tintGlyph(v.c, it, W, H) : G.cc;
+  }
+  return G.vars[ch];
+}
+// left：切り替えが終わるまでの残り秒数
+function cycleChar(G, left, chars){
+  const total=P.gatherDur+P.cycleAfter, tau=left-P.cycleJitter*G.cj/P.cycleRate;
+  if (tau<=0 || chars.length<2) return G.it.chr;
+  const steps=Math.ceil(P.cycleRate*tau*Math.pow(tau/total, P.cycleSlow)); // 残りのめくり回数
+  const hits=chars.reduce((a,c,i)=>{ if (c===G.it.chr) a.push(i); return a; }, []);
+  const last=hits.length? hits[Math.floor(G.cj*997)%hits.length] : 0, L=chars.length;
+  return chars[(((last-steps)%L)+L)%L];
+}
+
 // 文字ごとの出発位置・順番などを用意する（buildSource の結果にキャッシュ）
 function gatherSetup(S){
-  const key=[P.gatherSeed,P.gatherOrder,P.gatherDist,P.gatherSpread,P.gatherCurve,P.color,P.color2,P.useGrad,P.gradDir].join('|');
+  const key=[P.gatherSeed,P.gatherOrder,P.gatherDist,P.gatherSpread,P.gatherCurve,P.color,P.color2,P.useGrad,P.gradDir,P.cycleOn].join('|');
   if (S.gKey===key) return S.gItems;
   const {W,H}=S, all=[];
   for (const ln of S.lines) for (const it of ln.items) all.push({ln,it});
@@ -1018,13 +1054,8 @@ function gatherSetup(S){
     // 出発点：用紙の外。中心からの向き ang、距離は対角線 × 遠さ
     const dist=D*(0.55+0.35*r())*P.gatherDist + Math.max(it.c.width,it.c.height);
     const sx=cx+Math.cos(ang)*dist, sy=cy+Math.sin(ang)*dist;
-    // 色をつけた文字
-    const cc=document.createElement('canvas'); cc.width=it.c.width; cc.height=it.c.height;
-    const g=cc.getContext('2d'); g.drawImage(it.c,0,0); g.globalCompositeOperation='source-in';
-    let fill=P.color;
-    if (P.useGrad){ const ox=it.mx-cc.width/2, oy=it.my-cc.height/2; fill=P.gradDir==='h'? g.createLinearGradient(-ox,0,W-ox,0) : g.createLinearGradient(0,-oy,0,H-oy); fill.addColorStop(0,P.color); fill.addColorStop(1,P.color2); }
-    g.fillStyle=fill; g.fillRect(0,0,cc.width,cc.height);
-    return {ln, it, cc, sx, sy, n, rk:r(), side:r()<.5?-1:1, curv:.5+r(), spin:(r()-.5)*2, dphase:[r()*TAU,r()*TAU,r()*TAU,r()*TAU,r()*TAU], dist:Math.hypot(it.mx-cx,it.my-cy)};
+    const cc=tintGlyph(it.c, it, W, H);
+    return {ln, it, cc, vars:{[it.chr]:cc}, cj:mulberry32(P.gatherSeed*131 ^ (ln.i*6151 + it.j*24593 + 5))(), sx, sy, n, rk:r(), side:r()<.5?-1:1, curv:.5+r(), spin:(r()-.5)*2, dphase:[r()*TAU,r()*TAU,r()*TAU,r()*TAU,r()*TAU], dist:Math.hypot(it.mx-cx,it.my-cy)};
   });
   // 順番 → 0..1
   const n=list.length, ord=list.slice();
@@ -1033,11 +1064,13 @@ function gatherSetup(S){
   else if (P.gatherOrder==='line') ord.sort((a,b)=>a.n-b.n);
   else ord.sort((a,b)=>a.rk-b.rk);
   ord.forEach((g,k)=>{ g.order = n>1? k/(n-1) : 0; });
+  // 切り替え用の文字を先に作っておく（静止画の書き出しでは必要な分だけ作る）
+  if (P.cycleOn && !S.still) for (const g of list) for (const ch of cycleChars()) cycleGlyph(g, ch, W, H);
   S.gKey=key; S.gItems=list; return list;
 }
 
 function renderGather(ctx, S, t, transparent){
-  const {W,H}=S, A=Math.min(W,H), E=easeFn(), T=gatherTimes(), list=gatherSetup(S);
+  const {W,H}=S, A=Math.min(W,H), E=easeFn(), T=gatherTimes(), list=gatherSetup(S), chars=P.cycleOn? cycleChars() : [];
   ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1;
   if (transparent) ctx.clearRect(0,0,W,H); else { ctx.fillStyle=P.bg; ctx.fillRect(0,0,W,H); drawLayer(ctx,W,H,'bg'); }
   if (S.guide) ctx.drawImage(S.guide,0,0);
@@ -1095,8 +1128,9 @@ function renderGather(ctx, S, t, transparent){
     ctx.translate(x,y);
     ctx.rotate(ma); ctx.scale(along*sc, perp*sc); ctx.rotate(-ma);
     if (rot) ctx.rotate(rot);
-    const w=G.cc.width*px, hh=G.cc.height*py;
-    ctx.drawImage(G.cc, -w/2, -hh/2, w, hh);
+    const im=P.cycleOn? cycleGlyph(G, cycleChar(G, t0+P.gatherDur+P.cycleAfter-t, chars), W, H) : G.cc;
+    const w=im.width*px, hh=im.height*py;
+    ctx.drawImage(im, -w/2, -hh/2, w, hh);
     ctx.restore();
   }
   ctx.globalAlpha=1;
@@ -1189,7 +1223,7 @@ const ACTIONS = {
     const [W,H]=exportSize();
     btn.disabled=true; status(`PNG を書き出し中… ${W}×${H}px`); await nextFrame();
     try{
-      const src=buildSource(W,H);
+      const src=buildSource(W,H); src.still=true;
       const bb=P.trim? motifBounds(src) : {x:0,y:0,w:W,h:H};
       const c=document.createElement('canvas'); c.width=bb.w; c.height=bb.h;
       const ctx=c.getContext('2d'); if (!ctx) throw new Error('canvas');
